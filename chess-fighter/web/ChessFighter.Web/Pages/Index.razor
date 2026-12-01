@@ -931,6 +931,7 @@ else if (S.InspectSquare >= 0 && !S.Reviewing && S.Tutorial == null && S.State.M
             }
             <button class="btn @(S.Moves > 0 && !S.GameOver ? "" : "primary") sm-btn @Blink("play")" data-action="menu-play" @onclick="PressPlay">@(S.Moves > 0 && !S.GameOver ? "New game" : "Play")</button>
             <button class="btn sm-btn @Blink("daily")" data-action="menu-daily" @onclick="PressDaily">Daily challenge @if (!Daily.SolvedToday(profile, today)) { <i class="dot"></i> }</button>
+            <button class="btn sm-btn @Blink("help")" data-action="menu-help" @onclick="PressHelp">How to play</button>
             <button class="btn sm-btn @Blink("options")" data-action="menu-options" @onclick="PressOptions">Options</button>
             <button class="btn sm-btn @Blink("about")" data-action="menu-about" @onclick="PressAbout">About</button>
         </div>
@@ -1456,6 +1457,7 @@ else if (S.InspectSquare >= 0 && !S.Reviewing && S.Tutorial == null && S.State.M
     Task PressContinue() => Press("continue", 450, MenuContinue);
     Task PressPlay() => Press("play", 650, MenuPlay);
     Task PressDaily() => Press("daily", 450, MenuDaily);
+    Task PressHelp() => Press("help", 300, () => { showHelp = true; return Task.CompletedTask; });
     Task PressOptions() => Press("options", 300, () => { showOptions = true; return Task.CompletedTask; });
     Task PressAbout() => Press("about", 300, () => { showAbout = true; return Task.CompletedTask; });
 

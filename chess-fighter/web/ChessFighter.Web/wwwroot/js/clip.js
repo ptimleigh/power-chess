@@ -1441,7 +1441,15 @@ window.pcclip = (function () {
             rec.stop();
             await stopped;
             const type = mime.split(';')[0];
-            const blob = new Blob(chunks, { type });
+            let blob = new Blob(chunks, { type });
+            // The recorder writes a fragmented MP4 whose header says "duration 0": TikTok then calls the video shorter than a second.
+            // Rewrite it as a normal MP4 with the real length (the samples themselves are untouched). Any failure keeps the original file.
+            if (type.indexOf('mp4') >= 0 && window.pcmp4) {
+                try {
+                    const fixed = window.pcmp4.defragment(new Uint8Array(await blob.arrayBuffer()));
+                    if (fixed) blob = new Blob([fixed], { type });
+                } catch (e) { /* keep the recorder's own file */ }
+            }
             const ext = type.indexOf('mp4') >= 0 ? 'mp4' : 'webm';
             lastClip = { blob, mime: type, name: fileName(stem, ext) };
             return { ok: true, mime: type, size: blob.size, name: lastClip.name };

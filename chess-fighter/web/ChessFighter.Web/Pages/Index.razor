@@ -267,13 +267,13 @@
         }
         @if (S.HoldsFireball)
         {
-            <button class="perk fire-btn" data-action="fire" disabled="@(!S.HasFireball)" @onclick="S.StartFire">
+            <button class="perk fire-btn @Nudge(S.HasFireball)" data-action="fire" disabled="@(!S.HasFireball)" @onclick="S.StartFire">
                 <span class="pi">@Icons.Svg("fire")</span><span class="pl">Fireball@(S.HasFireball ? "" : " (no target)")</span>
             </button>
         }
         @if (S.HoldsLeap)
         {
-            <button class="perk fire-btn" data-action="leap" disabled="@(!S.HasLeap)" @onclick="S.StartLeap">
+            <button class="perk fire-btn @Nudge(S.HasLeap)" data-action="leap" disabled="@(!S.HasLeap)" @onclick="S.StartLeap">
                 <span class="pi">@Icons.Svg("checker")</span><span class="pl">Checkers@(S.HasLeap ? "" : " (no target)")</span>
             </button>
         }
@@ -285,7 +285,7 @@
         }
         @if (S.HasDetonate)
         {
-            <button class="perk boom-btn" data-action="detonate" @onclick="S.PreviewBomb">
+            <button class="perk boom-btn @Nudge(true)" data-action="detonate" @onclick="S.PreviewBomb">
                 <span class="pi">@Icons.Svg("bomb")</span><span class="pl">Detonate</span>
             </button>
         }
@@ -390,7 +390,7 @@
         <div class="hint-line" data-testid="hint-text">@S.HintText</div>
     }
 
-    @if (S.Inspect >= 0 && !S.Reviewing && S.Tutorial == null && !S.State.Cells[S.Inspect].IsEmpty)
+    @if (S.Inspect >= 0 && !S.Reviewing && S.Tutorial == null && S.CoachStep == 0 && !S.State.Cells[S.Inspect].IsEmpty)
     {
         var ip = S.State.Cells[S.Inspect];
         string rivalWord = ip.Side == Side.White ? "red" : "blue";   // White is drawn blue, Black red
@@ -1438,6 +1438,9 @@ else if (S.InspectSquare >= 0 && !S.Reviewing && S.Tutorial == null && S.State.M
         pendingResume = false;
         await S.ResumeAi();
     }
+
+    // New players: the button that uses a banked power (Fireball, Checkers, Bomb) flashes, so it is obvious what to press after tapping the piece.
+    string Nudge(bool usable) => usable && S.Mode == InputMode.Normal && (S.CoachStep == 3 || profile.Level <= 4) ? "nudge" : "";
 
     // Arcade-style button press: the pressed menu item blinks and a select jingle plays before the screen changes.
     string? pressed;

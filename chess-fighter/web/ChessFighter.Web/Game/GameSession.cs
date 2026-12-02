@@ -480,9 +480,11 @@ public sealed class GameSession
     {
         1 => "Welcome! Tap one of your blue pieces, then tap a square to move it. Checkmate the red king to win.",
         2 => "The gold squares are power squares: land a piece on one to collect it. Your d-pawn can reach the flame square on d4 in one move!",
-        3 => Legal.Any(a => a.Kind == ActionKind.Fireball)
-            ? "That piece now holds a Fireball. Tap it, press the Fireball button, then tap a red piece to blast it."
-            : "That piece now holds a Fireball! It fires like a rook. Line it up with a red piece on the same row or column, then tap it and press Fireball.",
+        3 => !Legal.Any(a => a.Kind == ActionKind.Fireball)
+            ? "That piece now holds a Fireball! It fires like a rook. Line it up with a red piece on the same row or column, then tap it."
+            : HoldsFireball
+            ? "Step 2: press the flashing Fireball button below. Then tap the red piece you want to blast."
+            : "Step 1: tap the glowing piece. It holds a Fireball, and a Fireball button will appear.",
         4 => "Nice shot! Capture pieces and checkmate the king to win. Tap ? any time for help.",
         _ => "",
     };

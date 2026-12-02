@@ -934,3 +934,8 @@ a.btn { color: inherit; text-decoration: none; display: inline-block; }
   .sm-btn { padding: 10px 12px; }
   .start-menu { gap: 10px; }
 }
+
+/* the next thing to press, for new players */
+.perk.nudge { animation: nudgeblink .8s steps(1) infinite; outline: 3px solid #ffd23f; outline-offset: 2px; }
+@keyframes nudgeblink { 0% { filter: brightness(1); } 50% { filter: brightness(1.7); } }
+@media (prefers-reduced-motion: reduce) { .perk.nudge { animation: none; } }

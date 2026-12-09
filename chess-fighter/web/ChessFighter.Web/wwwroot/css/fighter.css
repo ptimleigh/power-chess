@@ -939,3 +939,6 @@ a.btn { color: inherit; text-decoration: none; display: inline-block; }
 .perk.nudge { animation: nudgeblink .8s steps(1) infinite; outline: 3px solid #ffd23f; outline-offset: 2px; }
 @keyframes nudgeblink { 0% { filter: brightness(1); } 50% { filter: brightness(1.7); } }
 @media (prefers-reduced-motion: reduce) { .perk.nudge { animation: none; } }
+
+/* while a replay video is being rendered, keep the page behind it still so the phone can spend everything on the clip */
+body.clip-rendering *, body.clip-rendering *::before, body.clip-rendering *::after { animation-play-state: paused !important; transition: none !important; }

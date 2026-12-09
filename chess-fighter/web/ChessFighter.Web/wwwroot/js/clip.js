@@ -1428,10 +1428,12 @@ window.pcclip = (function () {
         canvas.style.cssText = 'position:fixed;left:-99999px;top:0;width:360px;height:640px';
         document.body.appendChild(canvas);
         const clip = Clip(canvas, parse(json), { sound: true, record: true });
+        // The clip is drawn and encoded in real time, which is heavy on a phone: freeze every CSS animation on the page behind it meanwhile.
+        document.body.classList.add('clip-rendering');
         try {
             const stream = canvas.captureStream(30);
             if (clip.snd.dest) clip.snd.dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
-            const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 5000000 });
+            const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 3500000 });
             const chunks = [];
             rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
             const stopped = new Promise(res => { rec.onstop = res; });
@@ -1456,6 +1458,7 @@ window.pcclip = (function () {
         } catch (e) {
             return { ok: false, error: String(e && e.message || e) };
         } finally {
+            document.body.classList.remove('clip-rendering');
             clip.stop();
             canvas.remove();
         }

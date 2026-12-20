@@ -487,6 +487,23 @@ window.pcclip = (function () {
                 });
                 // 3. the king pops up and falls over on its square
                 if (kingA) later(T + 70, () => knockOver(kingA[0], atkSq));
+                // A bomb mate (the king stands in a rival bomb's blast and cannot get out of it): the bomb goes off with the K.O.
+                let bombSq = -1, bombBig = false;
+                if (kingA && !evs.some(e => e.k === 'Detonated')) {
+                    const kf = kingA[0] & 7, kr = kingA[0] >> 3;
+                    for (const a of beat.after.p) {
+                        if (a[2] !== moverSide || a[5] > 0 || !(a[3] & 24)) continue;      // a bomb piece of the winning side that is not stunned
+                        const big = (a[3] & 16) !== 0, r = big ? 2 : 1;
+                        if (Math.max(Math.abs((a[0] & 7) - kf), Math.abs((a[0] >> 3) - kr)) <= r && (bombSq < 0 || big)) { bombSq = a[0]; bombBig = big; }
+                    }
+                }
+                if (bombSq >= 0) later(T + 70 + 650, () => {
+                    const bc = sqC(bombSq), kc = sqC(kingA[0]);
+                    addFx({ kind: 'ring', x: bc.x, y: bc.y, dur: 800, color: '#ff8c3a', max: SQ * (bombBig ? 3.4 : 2.2) });
+                    burst(bc.x, bc.y, '#ff7a1c', 40, 600); burst(kc.x, kc.y, '#ff7a1c', 30, 520);
+                    doFlash('255,170,70', .95); doShake(40); S.bomb();
+                    const bp = at(bombSq); if (bp) kill(bp, 'fire');
+                });
                 // 4. it lands, and the big K.O. slams in
                 later(T + 70 + 650, () => { scaleTarget = 1; scaleRamp = 300; dimTarget = .55; S.boom(); doFlash('255,60,90', .75); doShake(30); vignette = 1; if (koReady()) { addFx({ kind: 'ko', dur: 1800 }); later(380, () => { S.hit(true); doShake(26); }); } else callout('K.O.!', W / 2, BY + BOARD / 2, RED, true); });
                 return endAt + 1350 + 1000;

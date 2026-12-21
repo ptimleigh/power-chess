@@ -1,0 +1,52 @@
+rules_version = '2';
+
+// Chess Fighter online games (friends only). Everyone signs in anonymously. A game is games/{code} plus games/{code}/moves/{n}.
+// Paste this whole file into Firebase console > Firestore Database > Rules, then Publish.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /games/{code} {
+      // Reading one game needs its code (that is how a friend joins); listing only shows your own games.
+      allow get: if request.auth != null;
+      allow list: if request.auth != null && request.auth.uid in resource.data.players;
+
+      allow create: if request.auth != null
+        && code.matches('[A-Z0-9]{6}')
+        && request.resource.data.host == request.auth.uid
+        && request.resource.data.players == [request.auth.uid]
+        && request.resource.data.guest == ''
+        && request.resource.data.status == 'waiting'
+        && request.resource.data.moves == 0
+        && request.resource.data.rules == 1;
+
+      allow update: if request.auth != null && (
+        // the friend joins an open game
+        (resource.data.guest == ''
+          && request.auth.uid != resource.data.host
+          && request.resource.data.guest == request.auth.uid
+          && request.resource.data.players == [resource.data.host, request.auth.uid]
+          && request.resource.data.status == 'active'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['guest', 'players', 'status', 'updated']))
+        ||
+        // a player records a move, resigns, or closes a finished game
+        (request.auth.uid in resource.data.players
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['moves', 'lastBy', 'status', 'resigned', 'updated'])
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['moves'])
+              || (request.resource.data.moves == resource.data.moves + 1 && request.resource.data.lastBy == request.auth.uid))
+          && (request.resource.data.status == resource.data.status || request.resource.data.status == 'over')
+          && (request.resource.data.resigned == resource.data.resigned || request.resource.data.resigned == request.auth.uid))
+      );
+
+      match /moves/{n} {
+        allow read: if request.auth != null
+          && request.auth.uid in get(/databases/$(database)/documents/games/$(code)).data.players;
+        // Only the next move in line can be written, and only once (the id is the position in the game).
+        allow create: if request.auth != null
+          && request.auth.uid in get(/databases/$(database)/documents/games/$(code)).data.players
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.idx == get(/databases/$(database)/documents/games/$(code)).data.moves
+          && n == string(request.resource.data.idx);
+      }
+    }
+  }
+}

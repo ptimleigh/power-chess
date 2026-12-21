@@ -15,6 +15,9 @@ public sealed class GameOptions
     public string PlayAs = "white";
     /// <summary>Hidden: the AI plays both sides (<c>watch=1</c>, or the debug panel).</summary>
     public bool Watch;
+    /// <summary>A game against a friend online: the rival's actions arrive from the network, <see cref="OnlineSide"/> is the local player's side.</summary>
+    public bool Online;
+    public Side OnlineSide = Side.White;
     public string? Fen;
     public List<PowerupKind> Only = new();
     public int Pairs = -1;

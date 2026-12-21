@@ -942,3 +942,15 @@ a.btn { color: inherit; text-decoration: none; display: inline-block; }
 
 /* while a replay video is being rendered, keep the page behind it still so the phone can spend everything on the clip */
 body.clip-rendering *, body.clip-rendering *::before, body.clip-rendering *::after { animation-play-state: paused !important; transition: none !important; }
+
+/* ---------- play a friend (online) ---------- */
+.net-banner { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; justify-content: center; margin: 2px 8px; padding: 4px 8px; font-size: 9px; letter-spacing: .5px; color: #9fe8ff; background: rgba(40, 20, 90, .55); border: 1px solid rgba(120, 200, 255, .35); }
+.net-banner b { color: #ffe27a; letter-spacing: 2px; }
+.net-banner .net-note { color: #ff9a9a; }
+.card.online .online-code { font-size: 30px; letter-spacing: 8px; text-align: center; color: #ffe27a; margin: 10px 0 6px; user-select: all; }
+.code-input { flex: 1; min-width: 0; padding: 12px; font: inherit; font-size: 18px; letter-spacing: 6px; text-align: center; text-transform: uppercase; color: #fff; background: #120a30; border: 2px solid #5b4ab0; border-radius: 6px; }
+.net-games { display: flex; flex-direction: column; gap: 6px; max-height: 30vh; overflow-y: auto; margin-bottom: 10px; }
+.net-game { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; font: inherit; font-size: 11px; color: #cfc6ff; background: #1a1040; border: 2px solid #3b2f80; border-radius: 6px; cursor: pointer; }
+.net-game b { color: #ffe27a; letter-spacing: 3px; }
+.net-game.mine { border-color: #ffe27a; color: #fff; }
+.net-game.mine span { color: #ffe27a; }

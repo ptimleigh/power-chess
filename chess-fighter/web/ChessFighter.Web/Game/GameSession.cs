@@ -158,7 +158,7 @@ public sealed class GameSession
     public int ViewLastFrom => Reviewing ? LastOf(reviewIndex).from : LastFrom;
     public int ViewLastTo => Reviewing ? LastOf(reviewIndex).to : LastTo;
     public bool CanReview => history.Count > 0 && (Spectate || !Busy) && !PickupPending;
-    public bool CanRewind => HumanTurn && !Reviewing && history.CanRewind(State, Me);
+    public bool CanRewind => !Online && HumanTurn && !Reviewing && history.CanRewind(State, Me);
     /// <summary>The side the player controls: White vs the AI, otherwise whoever is to move.</summary>
     public Side Me => VsAi ? HumanSide : State.ToMove;
     /// <summary>The side the player controls against the AI (White unless they chose Black or Random). Hot-seat games and puzzles are always White.</summary>
@@ -186,7 +186,7 @@ public sealed class GameSession
     /// <summary>Called once when the game ends, with what happened, so the page can award XP.</summary>
     public Action<MatchSummary>? GameEnded;
     /// <summary>Whether finishing this game should pay XP: not a scenario, training board or debug-assisted game.</summary>
-    public bool Rewardable => rewardable && !DebugUsed && Puzzle == null && !Spectate;
+    public bool Rewardable => rewardable && !DebugUsed && Puzzle == null && !Spectate && !Online;
 
     // ---------- hints ----------
 
@@ -199,7 +199,7 @@ public sealed class GameSession
     public bool HintThinking { get; private set; }
     public int HintsLeft => HintPolicy.Remaining(HintsUsed, HintBonus);
     /// <summary>A hint is offered on your turn against the AI, never in a puzzle or while reviewing.</summary>
-    public bool HintAvailable => HumanTurn && VsAi && Puzzle == null && !HintThinking && !Thinking;
+    public bool HintAvailable => HumanTurn && VsAi && !Online && Puzzle == null && !HintThinking && !Thinking;
 
     public void ClearHint()
     {
@@ -357,9 +357,12 @@ public sealed class GameSession
 
     /// <summary>Hidden watch mode: the engine plays both sides and nothing in the UI says so.</summary>
     public bool Spectate => opt.Watch;
+
+    /// <summary>A game against a friend over the internet: the rival is a person, whose actions arrive through <see cref="ReceiveRemote"/>.</summary>
+    public bool Online => opt.Online;
     public bool VsAi => opt.Ai > 0 && !opt.Watch;
     public bool GameOver => Result != GameResult.Ongoing;
-    bool AiToMove => !GameOver && (Spectate || VsAi && State.Decider == RivalSide);
+    bool AiToMove => !GameOver && !Online && (Spectate || VsAi && State.Decider == RivalSide);
     public bool HumanTurn => !GameOver && !Busy && !Reviewing && PuzzleOutcome == PuzzleResult.None && !Spectate && (!VsAi || State.Decider == HumanSide);
     public bool PickupPending => State.PendingSquare >= 0;
 
@@ -383,6 +386,11 @@ public sealed class GameSession
         cfg.SwapAllowed[(int)RivalSide] = !VsAi && !Spectate; // nor Swap
         cfg.RewindAllowed[(int)HumanSide] = !Spectate;
         cfg.SwapAllowed[(int)HumanSide] = !Spectate;
+        if (Online)
+        {
+            // Both phones must build exactly the same game, so nothing here may depend on which side is local. Take back and Swap are left out.
+            for (int i = 0; i < 2; i++) { cfg.RewindAllowed[i] = false; cfg.SwapAllowed[i] = false; }
+        }
         bool tele = opt.Level < 0 || opt.Level >= Progression.TeleporterLevel;
         cfg.PortalChance = opt.Portals && tele ? 0.12 : 0;
         cfg.Squares = opt.Mode;
@@ -539,6 +547,7 @@ public sealed class GameSession
         HumanSide = Side.White;
         if (opt.Ai > 0 && opt.Puzzle == null && !opt.Training)
             HumanSide = opt.PlayAs == "black" ? Side.Black : opt.PlayAs == "random" ? ((new Random().Next(2) == 0) ? Side.White : Side.Black) : Side.White;
+        if (opt.Online) HumanSide = opt.OnlineSide;
         var cfg = BuildConfig();
 
         if (opt.Puzzle != null) SetupPuzzle();
@@ -708,7 +717,7 @@ public sealed class GameSession
             Inspect = -1;
             Refresh();
             Moves = history.Count;   // the move counter and the menu's Continue button need it
-            AddToast("Game restored", "Picked up where you left off", "gold", "history");
+            if (!Online) AddToast("Game restored", "Picked up where you left off", "gold", "history");
             RoundIntro = false;
             Changed?.Invoke();
             Save();
@@ -728,7 +737,7 @@ public sealed class GameSession
 
     void Save()
     {
-        if (Persist == null) return;
+        if (Persist == null || Online) return;
         Persist(GameOver ? null : SaveString());
     }
 
@@ -1494,6 +1503,7 @@ public sealed class GameSession
         // A piece about to land on a powerup square: remember what it holds, so the demo opens the first time it is found.
         var landed = PowerupKind.None;
         if (a.Kind == ActionKind.Move && a.To >= 0 && a.To < 64 && State.Mystery[a.To]) landed = (PowerupKind)State.Content[a.To];
+        if (Online) OnlineAction?.Invoke(a, history.Count);   // sent first, so the friend's phone does not wait for the animation
         await Play(a);
         if (landed != PowerupKind.None && !GameOver) MaybeTutorial(landed);
         await AiLoop();
@@ -1593,7 +1603,7 @@ public sealed class GameSession
 
         if (GameOver)
         {
-            if (!endReported && tracker != null && Puzzle == null)
+            if (!endReported && tracker != null && Puzzle == null && !Online)
             {
                 endReported = true;
                 var summary = tracker.Finish(Result, ResultReason);
@@ -1667,6 +1677,73 @@ public sealed class GameSession
         return true;
     }
 
+    // ---------- online: a friend on another phone ----------
+
+    /// <summary>Raised the moment the local player commits an action: the action and its position in the game's list (0 is the first).</summary>
+    public Action<GameAction, int>? OnlineAction;
+    /// <summary>Raised when the local player resigns.</summary>
+    public Action? OnlineResigned;
+    /// <summary>Raised when an action from the friend does not fit the game here (the two phones have drifted apart).</summary>
+    public Action? OnlineDesync;
+
+    /// <summary>The friend's action arrived: wait for any animation in progress, check it is a legal action here, then play it as if the rival had moved.</summary>
+    public async Task ReceiveRemote(GameAction a)
+    {
+        while (Busy || Draw is { Pick: true }) await Task.Delay(80);
+        if (GameOver) return;
+        Refresh();
+        if (!Legal.Contains(a) || State.Decider == HumanSide) { OnlineDesync?.Invoke(); return; }
+        Busy = true;
+        await Play(a);
+        AutoSelectForced();
+        Changed?.Invoke();
+        await MaybeMars();
+    }
+
+    /// <summary>Someone gave up (the friend, or this player from another phone): the game ends with that side losing.</summary>
+    public void ApplyResign(Side loser)
+    {
+        if (GameOver) return;
+        Rules.Resign(State, loser);
+        ClearSelection();
+        Inspect = -1;
+        Refresh();
+        Sfx?.Invoke(loser == HumanSide ? "lose" : "win");
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Rebuild a game in progress from the list of actions so far (opening a game that already has moves). Every action is checked
+    /// against the rules; returns false if one does not fit, leaving the fresh game untouched.
+    /// </summary>
+    public bool LoadOnline(IReadOnlyList<GameAction> actions)
+    {
+        if (actions.Count == 0) return true;
+        var st = GameState.NewGame(BuildConfig(), opt.Seed);
+        var hist = new GameHistory();
+        foreach (var a in actions)
+        {
+            if (!MoveGen.LegalActions(st).Contains(a)) return false;
+            hist.Record(st, a);
+            Rules.Apply(st, a);
+        }
+        // Piece identities only matter for animation: number each square in each position, so scrolling back through the game works.
+        var ids = new List<byte>();
+        void AddFrame(GameState at, int frame)
+        {
+            for (int sq = 0; sq < 64; sq++)
+            {
+                int id = at.Cells[sq].IsEmpty ? 0 : sq + 1 + 64 * (frame % 1000);
+                ids.Add((byte)(id & 255));
+                ids.Add((byte)(id >> 8));
+            }
+        }
+        for (int i = 0; i < hist.Count; i++) AddFrame(hist[i].Before, i);
+        AddFrame(st, hist.Count);
+        string saved = string.Join("|", GameStateCodec.EncodeGame(st, hist), 70000, 2, Convert.ToBase64String(ids.ToArray()), "r", HumanSide == Side.Black ? "b" : "w");
+        return Restore(saved);
+    }
+
     // ---------- resign ----------
 
     /// <summary>Resigning is offered in a normal game (not a puzzle) while it is still running.</summary>
@@ -1677,11 +1754,12 @@ public sealed class GameSession
     {
         if (!CanResign) return;
         var side = VsAi ? HumanSide : State.ToMove;
+        if (Online) OnlineResigned?.Invoke();
         Rules.Resign(State, side);
         ClearSelection();
         Inspect = -1;
         Refresh();
-        if (!endReported && tracker != null)
+        if (!endReported && tracker != null && !Online)
         {
             endReported = true;
             var summary = tracker.Finish(Result, ResultReason);
@@ -1744,6 +1822,7 @@ public sealed class GameSession
             if (Reviewing) return "Reviewing past moves. Nothing here changes the game.";
             if (Thinking) return "Opponent is thinking...";
             if (Busy) return "";
+            if (Online && State.Decider != HumanSide) return "Waiting for your friend...";
             if (Responding)
                 return State.Decider == HumanSide && VsAi || !VsAi
                     ? $"{Names.CardName(State.RespCard)} was played! {(CanRespondNuhUh ? "Cancel it with Nuh-uh?" : "")}"
@@ -1857,7 +1936,7 @@ public sealed class GameSession
 
     string Describe(GameHistory.Entry e)
     {
-        string who = VsAi ? (e.Mover == HumanSide ? "You" : "Rival") : (e.Mover == Side.White ? "White" : "Black");
+        string who = VsAi ? (e.Mover == HumanSide ? "You" : Online ? "Friend" : "Rival") : (e.Mover == Side.White ? "White" : "Black");
         var a = e.Action;
         string text = a.Kind switch
         {
@@ -2142,7 +2221,7 @@ public sealed class GameSession
                         // The toast waits until the dragon has passed, so it never hides the row burning.
                         int burned = 0;
                         for (int j = ei + 1; j < events.Count && events[j].Kind == EventKind.Destroyed; j++) burned++;
-                        string who = VsAi ? (e.Side == HumanSide ? "Your" : "Rival's") : (e.Side == Side.White ? "White's" : "Black's");
+                        string who = VsAi ? (e.Side == HumanSide ? "Your" : Online ? "Friend's" : "Rival's") : (e.Side == Side.White ? "White's" : "Black's");
                         Side dragonSide = e.Side;
                         Later(T(dms + 300), () => AddToast("DRAGON STRIKE!", $"{who} dragon burned {burned} {(burned == 1 ? "piece" : "pieces")}", "fire", "hadouken", dragonSide, false));
                     }
@@ -2399,7 +2478,7 @@ public sealed class GameSession
     public List<LogEntry> Log { get; } = new();
 
     /// <summary>"YOU" / "RIVAL" against the computer, "WHITE" / "BLACK" between two players.</summary>
-    public string WhoLabelFor(Side side) => VsAi ? (side == HumanSide ? "YOU" : "RIVAL") : (side == Side.White ? "WHITE" : "BLACK");
+    public string WhoLabelFor(Side side) => VsAi ? (side == HumanSide ? "YOU" : Online ? "FRIEND" : "RIVAL") : (side == Side.White ? "WHITE" : "BLACK");
 
     void AddToast(string title, string text, string css, string icon, Side? who = null, bool useCurrent = true)
     {

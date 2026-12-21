@@ -3,6 +3,8 @@
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @inject ChessFighter.Web.Game.Platform.IAdService Ads
+@inject ChessFighter.Web.Game.Platform.OnlineService Net
+@using ChessFighter.Web.Game.Platform
 
 <PageTitle>Chess Fighter</PageTitle>
 
@@ -29,14 +31,14 @@
         </div>
         <div class="fh-side p2 @(S.Turn == S.RivalSide && !S.GameOver ? "turn" : "")">
             <div class="hp" title="Material left"><i style="width:@Hp(S.RivalSide)%"></i></div>
-            <div class="fh-name">@(S.VsAi ? "CPU" : "P2")</div>
+            <div class="fh-name">@(S.Online ? "FRIEND" : S.VsAi ? "CPU" : "P2")</div>
         </div>
     </section>
 
     <section class="player opp @(S.Turn == S.RivalSide && !S.GameOver ? "active" : "")">
         <div class="avatar @(S.RivalSide == Side.White ? "w" : "b")"></div>
         <div class="pinfo">
-            <div class="pname"><span class="ptag">@(S.VsAi ? "CPU" : "P2")</span>@(S.VsAi ? "Rival" : "Black")</div>
+            <div class="pname"><span class="ptag">@(S.Online ? "FRND" : S.VsAi ? "CPU" : "P2")</span>@(S.Online ? (friendName.Length > 0 ? friendName : "Friend") : S.VsAi ? "Rival" : "Black")</div>
         </div>
         <div class="chips">@InvChips(S.RivalSide)</div>
     </section>
@@ -69,7 +71,7 @@
     {
         <div class="summon-splash s-@S.SummonSplash.ToString().ToLowerInvariant()" @key="@("summon" + S.SummonSerial)" aria-hidden="true" data-testid="summon-splash">
             <img src="img/summons/@(S.SummonSplash == CardKind.SummonDeath ? "death" : S.SummonSplash == CardKind.SummonMars ? "mars" : "caissa").png" alt="" />
-            <div class="ss-name">@Names.CardShort(S.SummonSplash).ToUpperInvariant()!<small>@(S.VsAi ? (S.SummonBy == S.HumanSide ? "YOU SUMMON" : "RIVAL SUMMONS") : (S.SummonBy == Side.White ? "WHITE SUMMONS" : "BLACK SUMMONS"))</small></div>
+            <div class="ss-name">@Names.CardShort(S.SummonSplash).ToUpperInvariant()!<small>@(S.VsAi ? (S.SummonBy == S.HumanSide ? "YOU SUMMON" : (S.Online ? "FRIEND SUMMONS" : "RIVAL SUMMONS")) : (S.SummonBy == Side.White ? "WHITE SUMMONS" : "BLACK SUMMONS"))</small></div>
         </div>
     }
 
@@ -384,6 +386,14 @@
         </section>
     }
 
+    @if (S.Online && curGame != null)
+    {
+        <div class="net-banner" data-testid="net-banner">
+            <span>FRIEND GAME · <b>@curGame.Code</b>@(curGame.Waiting ? " · waiting for your friend to join" : "")</span>
+            @if (curGame.Waiting) { <button class="link-btn" data-action="net-share" @onclick="() => NetShare(curGame.Code)">Share code</button> }
+            @if (netNote != "") { <span class="net-note">@netNote</span> <button class="link-btn" data-action="net-retry" @onclick="NetRetry">Retry</button> }
+        </div>
+    }
     <div class="status @(S.InCheck && !S.GameOver ? "warn" : "")" data-testid="status">@S.Status</div>
     @if (S.HintText != "")
     {
@@ -608,7 +618,14 @@ else if (S.InspectSquare >= 0 && !S.Reviewing && S.Tutorial == null && S.State.M
             {
                 <button class="btn ghost" data-action="double-xp" disabled="@adBusy" @onclick="DoubleXp">@(adBusy ? "Loading ad..." : "Watch an ad: double XP")</button>
             }
-            <button class="btn primary" data-action="again" disabled="@adBusy" @onclick="StartNewAsync">Play again</button>
+            @if (S.Online)
+            {
+                <button class="btn primary" data-action="online-done" @onclick="LeaveOnline">Back to menu</button>
+            }
+            else
+            {
+                <button class="btn primary" data-action="again" disabled="@adBusy" @onclick="StartNewAsync">Play again</button>
+            }
             @if (S.CanReview)
             {
                 <button class="btn ghost" data-action="review-game" @onclick="() => S.ReviewStep(-1)">Review the game</button>
@@ -925,17 +942,70 @@ else if (S.InspectSquare >= 0 && !S.Reviewing && S.Tutorial == null && S.State.M
         <img class="sm-logo" src="img/logo.png" alt="Chess Fighter" />
         <div class="sm-tag">16-BIT CHESS WITH POWERUPS</div>
         <div class="sm-buttons">
-            @if (S.Moves > 0 && !S.GameOver)
+            @if (S.Online || (S.Moves > 0 && !S.GameOver))
             {
-                <button class="btn primary sm-btn @Blink("continue")" data-action="menu-continue" @onclick="PressContinue">Continue</button>
+                <button class="btn primary sm-btn @Blink("continue")" data-action="menu-continue" @onclick="PressContinue">@(S.Online ? "Back to friend game" : "Continue")</button>
             }
-            <button class="btn @(S.Moves > 0 && !S.GameOver ? "" : "primary") sm-btn @Blink("play")" data-action="menu-play" @onclick="PressPlay">@(S.Moves > 0 && !S.GameOver ? "New game" : "Play")</button>
+            <button class="btn @(S.Online || (S.Moves > 0 && !S.GameOver) ? "" : "primary") sm-btn @Blink("play")" data-action="menu-play" @onclick="PressPlay">@(S.Online || (S.Moves > 0 && !S.GameOver) ? "New game" : "Play")</button>
+            @if (netAvailable)
+            {
+                <button class="btn sm-btn @Blink("online")" data-action="menu-online" @onclick="PressOnline">Play a friend @if (netWaiting > 0) { <i class="dot"></i> }</button>
+            }
+            @if (S.Online)
+            {
+                <button class="btn ghost sm-btn @Blink("leave")" data-action="menu-leave-online" @onclick="PressLeaveOnline">Leave friend game</button>
+            }
             <button class="btn sm-btn @Blink("daily")" data-action="menu-daily" @onclick="PressDaily">Daily challenge @if (!Daily.SolvedToday(profile, today)) { <i class="dot"></i> }</button>
             <button class="btn sm-btn @Blink("help")" data-action="menu-help" @onclick="PressHelp">How to play</button>
             <button class="btn sm-btn @Blink("options")" data-action="menu-options" @onclick="PressOptions">Options</button>
             <button class="btn sm-btn @Blink("about")" data-action="menu-about" @onclick="PressAbout">About</button>
         </div>
         <div class="sm-ver">Level @profile.Level</div>
+    </div>
+}
+
+@if (showOnline)
+{
+    <div class="modal" data-testid="online" @onclick="() => showOnline = false">
+        <div class="card newgame online" @onclick:stopPropagation="true">
+            <div class="kicker">Play a friend</div>
+            <p class="fine">Friends only. Make a game, send your friend the code, and take your turns whenever you like. Moves show up on both phones.</p>
+            @if (netError != "") { <div class="clip-msg" data-testid="net-error">@netError</div> }
+            @if (netBusy) { <p class="fine">Connecting...</p> }
+            @if (netCreated != null)
+            {
+                <div class="online-code" data-testid="net-code">@netCreated.Code</div>
+                <div class="row help-row">
+                    <button class="btn primary" data-action="net-share" @onclick="() => NetShare(netCreated.Code)">Send to a friend</button>
+                    <button class="btn" data-action="net-open" @onclick="() => OpenOnlineGame(netCreated)">Open game</button>
+                </div>
+                @if (shareMsg != "") { <div class="clip-msg">@shareMsg</div> }
+            }
+            else
+            {
+                <button class="btn primary" data-action="net-create" disabled="@netBusy" @onclick="NetCreate">Start a new game</button>
+                <div class="opt-label">Got a code?</div>
+                <div class="row help-row">
+                    <input class="code-input" data-testid="net-join-input" maxlength="6" placeholder="CODE" autocapitalize="characters" autocomplete="off" spellcheck="false" @bind="joinCode" @bind:event="oninput" />
+                    <button class="btn" data-action="net-join" disabled="@(netBusy || joinCode.Trim().Length < 6)" @onclick="NetJoin">Join</button>
+                </div>
+            }
+            @if (netGames.Count > 0)
+            {
+                <div class="opt-label">Your games</div>
+                <div class="net-games">
+                    @foreach (var g in netGames)
+                    {
+                        var gg = g;
+                        <button class="net-game @(gg.MyTurn(Net.Uid) ? "mine" : "")" data-action="net-game" @onclick="() => OpenOnlineGame(gg)">
+                            <b>@gg.Code</b>
+                            <span>@NetGameLabel(gg)</span>
+                        </button>
+                    }
+                </div>
+            }
+            <button class="btn ghost" data-action="net-close" @onclick="() => showOnline = false">Close</button>
+        </div>
     </div>
 }
 
@@ -1087,7 +1157,7 @@ else if (S.InspectSquare >= 0 && !S.Reviewing && S.Tutorial == null && S.State.M
 
     void WireSession()
     {
-        S.Changed = () => InvokeAsync(StateHasChanged);
+        S.Changed = () => { InvokeAsync(StateHasChanged); NetTick(); };
         S.TutorialsChanged = text => { _ = SetItemAsync(TutKey, text); };
         S.Sfx = name => { _ = PlaySfx(name); };
         S.GameEnded = OnGameEnded;
@@ -1096,6 +1166,7 @@ else if (S.InspectSquare >= 0 && !S.Reviewing && S.Tutorial == null && S.State.M
 
     void StartPuzzle()
     {
+        StopNet();
         showDaily = false;
         shared = false;
         puzzleReward = null;
@@ -1368,6 +1439,16 @@ else if (S.InspectSquare >= 0 && !S.Reviewing && S.Tutorial == null && S.State.M
         foreach (var k in stored.Seen) tut.Seen.Add(k);
 
         adsAvailable = await Ads.IsAvailableAsync();
+        netAvailable = await Net.IsAvailableAsync();
+        if (netAvailable)
+        {
+            Net.GameChanged += OnNetGame;
+            Net.MovesChanged += OnNetMoves;
+            // Someone who has played a friend before gets a dot on the menu when it is their turn somewhere.
+            string? netFlag = null;
+            try { netFlag = await JS.InvokeAsync<string?>("localStorage.getItem", "pc.net"); } catch { }
+            if (netFlag == "1") _ = RefreshGames(quiet: true);
+        }
         if (opt.Demo is PowerupKind demo) S.ShowTutorial(demo);
         if (debugOptions) return;
 
@@ -1403,6 +1484,259 @@ else if (S.InspectSquare >= 0 && !S.Reviewing && S.Tutorial == null && S.State.M
         // A cold start opens the menu (not for someone's very first, guided game). A game in progress waits behind it.
         showMenu = !firstEver;
         if (restored) { if (showMenu) pendingResume = true; else await S.ResumeAi(); }
+    }
+
+
+    // ---------- play a friend (online) ----------
+
+    bool netAvailable, showOnline, netBusy;
+    string netError = "", joinCode = "", netNote = "", friendName = "";
+    int netWaiting;
+    List<OnlineGameInfo> netGames = new();
+    OnlineGameInfo? netCreated, curGame;
+    int netApplied;
+    bool netLoaded, netOverMarked;
+    readonly List<(int idx, GameAction a)> netUnsent = new();
+    readonly Queue<(GameSession sess, Func<GameSession, Task> job)> netInbox = new();
+    bool netPumping;
+
+    static string NetErrorText(string? code) => code switch
+    {
+        "notfound" => "No game with that code.",
+        "full" => "That game already has two players.",
+        "badcode" => "Codes have 6 letters or numbers.",
+        "version" => "That game needs a newer version of Chess Fighter. Update the app and try again.",
+        "permission-denied" => "The game server said no. Check the code and try again.",
+        "auth/operation-not-allowed" or "auth/admin-restricted-operation" => "Online play is not switched on yet.",
+        _ => "Could not reach the game server. Check your connection and try again.",
+    };
+
+    string NetGameLabel(OnlineGameInfo g) =>
+        g.IsOver ? "Finished" : g.Waiting ? "Waiting for a friend" : g.MyTurn(Net.Uid) ? "YOUR MOVE" : "Their move";
+
+    Task PressOnline() => Press("online", 300, OpenOnline);
+    Task PressLeaveOnline() => Press("leave", 300, LeaveOnline);
+
+    async Task OpenOnline()
+    {
+        showOnline = true;
+        netError = "";
+        netCreated = null;
+        shareMsg = "";
+        await RefreshGames(quiet: false);
+    }
+
+    async Task RefreshGames(bool quiet)
+    {
+        if (!quiet) { netBusy = true; StateHasChanged(); }
+        var r = await Net.StartAsync();
+        if (!r.Ok)
+        {
+            netBusy = false;
+            if (!quiet) netError = NetErrorText(r.Error);
+            return;
+        }
+        var l = await Net.ListAsync();
+        netBusy = false;
+        if (l.Ok && l.Games != null)
+        {
+            netGames = l.Games;
+            netWaiting = netGames.Count(g => g.MyTurn(Net.Uid));
+            _ = SetItemAsync("pc.net", "1");
+        }
+        else if (!quiet) netError = NetErrorText(l.Error);
+        StateHasChanged();
+    }
+
+    async Task NetCreate()
+    {
+        netError = "";
+        netBusy = true;
+        StateHasChanged();
+        var r = await Net.CreateAsync();
+        if (!r.Ok || r.Code == null) { netBusy = false; netError = NetErrorText(r.Error); return; }
+        var j = await Net.JoinAsync(r.Code);
+        netBusy = false;
+        if (!j.Ok || j.Game == null) { netError = NetErrorText(j.Error); return; }
+        netCreated = j.Game;
+        _ = SetItemAsync("pc.net", "1");
+        await RefreshGames(quiet: true);
+    }
+
+    async Task NetJoin()
+    {
+        netError = "";
+        netBusy = true;
+        StateHasChanged();
+        var r = await Net.JoinAsync(joinCode.Trim());
+        netBusy = false;
+        if (!r.Ok || r.Game == null) { netError = NetErrorText(r.Error); return; }
+        _ = SetItemAsync("pc.net", "1");
+        await OpenOnlineGame(r.Game);
+    }
+
+    Task NetShare(string code) => ShareText("Chess Fighter",
+        $"Play me at Chess Fighter! Open the game, tap Play a friend, and join with the code {code}. Get the Android app: " + ChessFighter.Web.Game.BuildInfo.ApkUrl,
+        ChessFighter.Web.Game.BuildInfo.Url);
+
+    /// <summary>Open a friend game: a fresh session with the game's seed and side, the moves so far replayed, and live updates switched on.</summary>
+    async Task OpenOnlineGame(OnlineGameInfo g)
+    {
+        StopNet();
+        if (!ulong.TryParse(g.Seed, out var seed)) { netError = NetErrorText(null); return; }
+        var o = new GameOptions
+        {
+            Ai = 2, Online = true, OnlineSide = g.SideOf(Net.Uid), Seed = seed, Level = -1,
+            Tutorials = opt.Tutorials, Drama = opt.Drama, Mode = SquareMode.Revealed,
+        };
+        showOnline = false;
+        showMenu = false;
+        pendingResume = false;
+        shared = false;
+        puzzleReward = null;
+        if (S != null) { S.Changed = null; S.Sfx = null; S.Persist = null; }
+        S = new GameSession(o, tut);
+        WireSession();
+        reward = null;
+        xpAnimDone = true;
+        curGame = g;
+        netApplied = 0;
+        netLoaded = false;
+        netOverMarked = false;
+        netNote = "";
+        netUnsent.Clear();
+        netInbox.Clear();
+        var sess = S;
+        sess.OnlineAction = (a, idx) => _ = NetSend(idx, a);
+        sess.OnlineResigned = () => _ = Net.ResignAsync(g.Code);
+        sess.OnlineDesync = () => { netNote = "Your game and your friend's game no longer match."; InvokeAsync(StateHasChanged); };
+        var w = await Net.WatchAsync(g.Code);
+        if (!w.Ok) { netNote = NetErrorText(w.Error); }
+    }
+
+    void StopNet()
+    {
+        if (curGame == null) return;
+        curGame = null;
+        netInbox.Clear();
+        netUnsent.Clear();
+        netNote = "";
+        _ = Net.UnwatchAsync();
+    }
+
+    /// <summary>Leave the friend game (it stays in the list) and pick up the single-player game that was in progress.</summary>
+    async Task LeaveOnline()
+    {
+        StopNet();
+        await QuitPuzzle();
+        showMenu = true;
+        _ = RefreshGames(quiet: true);
+    }
+
+    async Task NetSend(int idx, GameAction a)
+    {
+        netApplied = idx + 1;
+        netUnsent.Add((idx, a));
+        await NetFlush();
+    }
+
+    async Task NetFlush()
+    {
+        var code = curGame?.Code;
+        if (code == null) return;
+        netNote = "";
+        while (netUnsent.Count > 0 && curGame?.Code == code)
+        {
+            var (idx, a) = netUnsent[0];
+            OnlineResult r = new();
+            for (int tries = 0; tries < 3; tries++)
+            {
+                r = await Net.SendMoveAsync(code, idx, a);
+                if (r.Ok) break;
+                await Task.Delay(1200 * (tries + 1));
+            }
+            if (!r.Ok) { netNote = "Your last move did not reach your friend."; await InvokeAsync(StateHasChanged); return; }
+            netUnsent.RemoveAt(0);
+        }
+        await InvokeAsync(StateHasChanged);
+    }
+
+    Task NetRetry() => NetFlush();
+
+    void OnNetGame(OnlineGameInfo g)
+    {
+        if (curGame == null || g.Code != curGame.Code || S == null || !S.Online) return;
+        curGame = g;
+        if (g.Resigned != "" && !S.GameOver)
+        {
+            var loser = g.Resigned == Net.Uid ? S.HumanSide : S.RivalSide;
+            NetEnqueue(s => { s.ApplyResign(loser); return Task.CompletedTask; });
+        }
+        InvokeAsync(StateHasChanged);
+    }
+
+    void OnNetMoves(List<OnlineMove> list)
+    {
+        if (curGame == null || S == null || !S.Online) return;
+        var sess = S;
+        if (!netLoaded)
+        {
+            // The first list after opening: rebuild the game as it stands, without replaying every animation.
+            netLoaded = true;
+            if (list.Count == 0) return;
+            netApplied = list.Count;
+            if (!sess.LoadOnline(list.OrderBy(m => m.Idx).Select(m => m.ToAction()).ToList()))
+            {
+                netNote = "This game could not be loaded. Update the app and try again.";
+            }
+            else if (curGame.Resigned != "" && !sess.GameOver)
+            {
+                sess.ApplyResign(curGame.Resigned == Net.Uid ? sess.HumanSide : sess.RivalSide);
+            }
+            InvokeAsync(StateHasChanged);
+            return;
+        }
+        foreach (var m in list.Where(mv => mv.Idx >= netApplied).OrderBy(mv => mv.Idx))
+        {
+            if (m.Idx != netApplied) break;   // a gap: wait for the rest
+            netApplied++;
+            var act = m.ToAction();
+            NetEnqueue(s => s.ReceiveRemote(act));
+        }
+    }
+
+    /// <summary>The friend's actions play one at a time, each after the animation before it.</summary>
+    void NetEnqueue(Func<GameSession, Task> job)
+    {
+        netInbox.Enqueue((S, job));
+        _ = NetPump();
+    }
+
+    async Task NetPump()
+    {
+        if (netPumping) return;
+        netPumping = true;
+        try
+        {
+            while (netInbox.Count > 0)
+            {
+                var (sess, job) = netInbox.Dequeue();
+                if (sess != S) continue;
+                await job(sess);
+            }
+        }
+        finally { netPumping = false; }
+    }
+
+    /// <summary>When a friend game has ended, mark it finished on the server (either phone can; it is harmless to do twice).</summary>
+    void NetTick()
+    {
+        if (S == null || !S.Online || curGame == null || netOverMarked) return;
+        if (S.GameOver && !S.Busy)
+        {
+            netOverMarked = true;
+            _ = Net.MarkOverAsync(curGame.Code);
+        }
     }
 
     // ---------- start menu, options, about ----------
@@ -1808,6 +2142,7 @@ else if (S.InspectSquare >= 0 && !S.Reviewing && S.Tutorial == null && S.State.M
 
     void StartNew(bool persist)
     {
+        StopNet();
         if (S != null) { S.Changed = null; S.Sfx = null; S.Persist = null; }
         if (!urlSeed) opt.Seed = (ulong)DateTime.UtcNow.Ticks;
         if (opt.Watch) opt.Level = -1;   // watching: everything is in the pool
@@ -1931,6 +2266,9 @@ else if (S.InspectSquare >= 0 && !S.Reviewing && S.Tutorial == null && S.State.M
 
     public void Dispose()
     {
+        Net.GameChanged -= OnNetGame;
+        Net.MovesChanged -= OnNetMoves;
+        _ = Net.UnwatchAsync();
         if (S != null) { S.Changed = null; S.Sfx = null; S.Persist = null; }
     }
 
@@ -2040,7 +2378,7 @@ else if (S.InspectSquare >= 0 && !S.Reviewing && S.Tutorial == null && S.State.M
 
     string InspectTitle(Piece p)
     {
-        string owner = S.VsAi ? (p.Side == S.HumanSide ? "Your" : "Rival") : (p.Side == Side.White ? "White" : "Black");
+        string owner = S.VsAi ? (p.Side == S.HumanSide ? "Your" : S.Online ? "Friend's" : "Rival") : (p.Side == Side.White ? "White" : "Black");
         return owner + " " + p.Type;
     }
 
@@ -2077,6 +2415,7 @@ else if (S.InspectSquare >= 0 && !S.Reviewing && S.Tutorial == null && S.State.M
 
     string ResultText => S.Result == GameResult.Draw
         ? DrawText
+        : S.Online ? (S.Winner() == S.HumanSide ? "You beat your friend!" : "Good game! Your friend took this one.")
         : S.VsAi
             ? (S.Winner() == S.HumanSide ? WinQuotes[S.Moves % WinQuotes.Length] : LoseQuotes[S.Moves % LoseQuotes.Length])
             : "Checkmate.";
